@@ -1,10 +1,12 @@
+
 -- Vim for CC:Tweaked
 -- Usage: vim <filename>
+-- TAB replaces ESC
 
-local args = { ... }
+local args = {...}
 local filename = args[1] or "untitled.txt"
 
-local lines = { "" }
+local lines = {""}
 local y, x = 1, 1
 local scroll = 0
 local mode = "NORMAL"
@@ -23,7 +25,7 @@ if fs.exists(filename) then
         lines[#lines + 1] = line
     end
 
-    if #lines == 0 then lines = { "" } end
+    if #lines == 0 then lines = {""} end
 end
 
 local function save()
@@ -51,7 +53,6 @@ local function redraw()
     term.setTextColor(colors.white)
     term.clear()
 
-    -- Text
     for i = 1, contentHeight do
         local lineNum = i + scroll
         if lines[lineNum] then
@@ -76,13 +77,13 @@ local function redraw()
     term.setTextColor(colors.yellow)
     term.clearLine()
     term.write(message ~= "" and message or
-        "i:insert  yy:copy  p:paste  :w:save  :q:quit")
+        "TAB:normal  i:insert  yy:copy  p:paste  :w:save")
 
     -- Cursor
     term.setBackgroundColor(colors.black)
     term.setTextColor(colors.white)
     local cursorX = math.min(x + 3, w)
-    local cursorY = y - scroll
+    local cursorY = math.max(1, math.min(y - scroll, h - 2))
     term.setCursorPos(cursorX, cursorY)
 end
 
@@ -142,7 +143,7 @@ end
 
 local function deleteLine()
     table.remove(lines, y)
-    if #lines == 0 then lines = { "" } end
+    if #lines == 0 then lines = {""} end
     clamp()
 end
 
@@ -152,6 +153,7 @@ local function pasteLines()
     for i = 1, #clipboard do
         table.insert(lines, y + i, clipboard[i])
     end
+
     y = y + 1
     x = 1
 end
@@ -186,41 +188,51 @@ while running do
 
     if event == "term_resize" then
         redraw()
+
     elseif event == "paste" then
         if mode == "INSERT" then
             insertText(a)
             message = "Pasted"
         end
+
     elseif event == "char" then
         if mode == "INSERT" then
             insertText(a)
+
         elseif mode == "COMMAND" then
             commandBuffer = commandBuffer .. a
+
         else
             if a == "i" then
                 mode = "INSERT"
+
             elseif a == "a" then
                 x = x + 1
                 clamp()
                 mode = "INSERT"
+
             elseif a == "o" then
                 x = #lines[y] + 1
                 newLine()
                 mode = "INSERT"
+
             elseif a == "x" then
                 local line = lines[y]
                 lines[y] = line:sub(1, x - 1) ..
                     line:sub(x + 1)
+
             elseif a == "p" then
                 pasteLines()
+
             elseif a == "y" then
                 if pending == "y" then
-                    clipboard = { lines[y] }
+                    clipboard = {lines[y]}
                     pending = ""
                     message = "1 line yanked"
                 else
                     pending = "y"
                 end
+
             elseif a == "d" then
                 if pending == "d" then
                     deleteLine()
@@ -229,68 +241,92 @@ while running do
                 else
                     pending = "d"
                 end
+
             elseif a == ":" then
                 mode = "COMMAND"
                 commandBuffer = ""
+
             else
                 pending = ""
             end
         end
+
     elseif event == "key" then
+
+        -- INSERT MODE
         if mode == "INSERT" then
             if a == keys.left then
                 x = math.max(1, x - 1)
+
             elseif a == keys.right then
                 x = math.min(#lines[y] + 1, x + 1)
+
             elseif a == keys.up then
                 y = math.max(1, y - 1)
                 clamp()
+
             elseif a == keys.down then
                 y = math.min(#lines, y + 1)
                 clamp()
+
             elseif a == keys.backspace then
                 backspace()
+
             elseif a == keys.enter then
                 newLine()
+
             elseif a == keys.delete then
                 local line = lines[y]
                 lines[y] = line:sub(1, x - 1) ..
                     line:sub(x + 1)
+
             elseif a == keys.tab then
-                insertText("    ")
-            elseif a == keys.leftShift or a == keys.rightShift then
-                -- Ignore
-            elseif a == keys.escape then
                 mode = "NORMAL"
                 x = math.max(1, x - 1)
+                message = "NORMAL mode"
+
             end
+
+        -- COMMAND MODE
         elseif mode == "COMMAND" then
             if a == keys.enter then
                 command(commandBuffer)
                 mode = "NORMAL"
+
             elseif a == keys.backspace then
                 commandBuffer = commandBuffer:sub(1, -2)
-            elseif a == keys.escape then
+
+            elseif a == keys.tab then
                 mode = "NORMAL"
+                message = "Command cancelled"
             end
+
+        -- NORMAL MODE
         else
             if a == keys.left then
                 x = math.max(1, x - 1)
+
             elseif a == keys.right then
                 x = math.min(math.max(1, #lines[y]), x + 1)
+
             elseif a == keys.up then
                 y = math.max(1, y - 1)
                 clamp()
+
             elseif a == keys.down then
                 y = math.min(#lines, y + 1)
                 clamp()
+
             elseif a == keys.home then
                 x = 1
+
             elseif a == keys["end"] then
                 x = math.max(1, #lines[y])
+
             elseif a == keys.pageUp then
                 y = math.max(1, y - 10)
                 clamp()
+
             elseif a == keys.pageDown then
                 y = math.min(#lines, y + 10)
                 clamp()
