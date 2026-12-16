@@ -298,6 +298,379 @@ local function writeHighlightedSlice(text, segments, chunkStart, chunkEnd)
     end
 end
 
+-- Autocomplete (Lua 5.2 keywords + stdlib + CC:Tweaked APIs + buffer symbols)
+local acEnabled = true
+local ac = {
+    open = false,
+    items = {},
+    selected = 1,
+    scroll = 0,
+    prefix = "",
+}
+
+local AC_KEYWORDS = {
+    "and", "break", "do", "else", "elseif", "end", "false", "for",
+    "function", "goto", "if", "in", "local", "nil", "not", "or",
+    "repeat", "return", "then", "true", "until", "while",
+}
+
+local AC_GLOBALS = {
+    "assert", "collectgarbage", "dofile", "error", "getmetatable",
+    "ipairs", "load", "loadfile", "next", "pairs", "pcall", "print",
+    "rawequal", "rawget", "rawlen", "rawset", "read", "require",
+    "select", "setmetatable", "sleep", "tonumber", "tostring", "type",
+    "unpack", "write", "xpcall", "_G", "_VERSION",
+    "bit32", "colors", "colours", "commands", "coroutine", "disk", "fs",
+    "gps", "help", "http", "io", "keys", "math", "multishell", "os",
+    "paintutils", "parallel", "peripheral", "pocket", "rednet",
+    "redstone", "rs", "settings", "shell", "string", "table", "term",
+    "textutils", "turtle", "vector", "window",
+}
+
+local AC_MEMBERS = {
+    math = {
+        "abs", "acos", "asin", "atan", "atan2", "ceil", "cos", "cosh",
+        "deg", "exp", "floor", "fmod", "frexp", "huge", "ldexp", "log",
+        "max", "min", "modf", "pi", "pow", "rad", "random", "randomseed",
+        "sin", "sinh", "sqrt", "tan", "tanh",
+    },
+    string = {
+        "byte", "char", "dump", "find", "format", "gmatch", "gsub", "len",
+        "lower", "match", "rep", "reverse", "sub", "upper",
+    },
+    table = {
+        "concat", "insert", "maxn", "pack", "remove", "sort", "unpack",
+    },
+    coroutine = {
+        "create", "resume", "running", "status", "wrap", "yield",
+    },
+    bit32 = {
+        "arshift", "band", "bnot", "bor", "btest", "bxor", "extract",
+        "lrotate", "lshift", "replace", "rrotate", "rshift",
+    },
+    io = {
+        "close", "flush", "input", "lines", "open", "output", "read",
+        "type", "write",
+    },
+    term = {
+        "blit", "clear", "clearLine", "current", "getBackgroundColor",
+        "getBackgroundColour", "getCursorBlink", "getCursorPos",
+        "getPaletteColor", "getPaletteColour", "getSize", "getTextColor",
+        "getTextColour", "isColor", "isColour", "native", "redirect",
+        "scroll", "setBackgroundColor", "setBackgroundColour",
+        "setCursorBlink", "setCursorPos", "setPaletteColor",
+        "setPaletteColour", "setTextColor", "setTextColour", "write",
+    },
+    fs = {
+        "attributes", "combine", "complete", "copy", "delete", "exists",
+        "find", "getCapacity", "getDir", "getDrive", "getFreeSpace",
+        "getName", "getSize", "isDir", "isReadOnly", "list", "makeDir",
+        "move", "open",
+    },
+    os = {
+        "cancelAlarm", "cancelTimer", "clock", "date", "day", "epoch",
+        "getComputerID", "getComputerLabel", "pullEvent", "pullEventRaw",
+        "queueEvent", "reboot", "setAlarm", "setComputerLabel",
+        "shutdown", "sleep", "startTimer", "time", "version",
+    },
+    colors = {
+        "black", "blue", "brown", "combine", "cyan", "fromBlit", "gray",
+        "green", "lightBlue", "lightGray", "lime", "magenta", "orange",
+        "packRGB", "pink", "purple", "red", "subtract", "test", "toBlit",
+        "unpackRGB", "white", "yellow",
+    },
+    colours = {
+        "black", "blue", "brown", "combine", "cyan", "fromBlit", "green",
+        "grey", "lightBlue", "lightGrey", "lime", "magenta", "orange",
+        "packRGB", "pink", "purple", "red", "subtract", "test", "toBlit",
+        "unpackRGB", "white", "yellow",
+    },
+    keys = {
+        "backspace", "delete", "down", "end", "enter", "getName", "home",
+        "left", "leftAlt", "leftCtrl", "leftShift", "pageDown", "pageUp",
+        "right", "rightAlt", "rightCtrl", "rightShift", "space", "tab",
+        "up",
+    },
+    turtle = {
+        "attack", "attackDown", "attackUp", "back", "compare",
+        "compareDown", "compareTo", "compareUp", "craft", "detect",
+        "detectDown", "detectUp", "dig", "digDown", "digUp", "down",
+        "drop", "dropDown", "dropUp", "equipLeft", "equipRight",
+        "forward", "getFuelLevel", "getFuelLimit", "getItemCount",
+        "getItemDetail", "getItemSpace", "getSelectedSlot", "inspect",
+        "inspectDown", "inspectUp", "place", "placeDown", "placeUp",
+        "refuel", "select", "suck", "suckDown", "suckUp", "transferTo",
+        "turnLeft", "turnRight", "up",
+    },
+    peripheral = {
+        "call", "find", "getMethods", "getName", "getNames", "getType",
+        "hasType", "isPresent", "wrap",
+    },
+    rednet = {
+        "CHANNEL_BROADCAST", "CHANNEL_REPEAT", "broadcast", "close",
+        "host", "isOpen", "lookup", "open", "receive", "run", "send",
+        "unhost",
+    },
+    redstone = {
+        "getAnalogInput", "getAnalogOutput", "getBundledInput",
+        "getBundledOutput", "getInput", "getOutput", "getSides",
+        "setAnalogOutput", "setBundledOutput", "setOutput",
+        "testBundledInput",
+    },
+    textutils = {
+        "complete", "formatTime", "pagedPrint", "pagedTabulate",
+        "serialize", "serializeJSON", "slowPrint", "slowWrite",
+        "tabulate", "unserialize", "unserializeJSON", "urlEncode",
+    },
+    shell = {
+        "aliases", "clearAlias", "complete", "dir", "execute", "exit",
+        "getRunningProgram", "openTab", "path", "programs", "resolve",
+        "resolveProgram", "run", "setAlias", "setDir", "setPath",
+        "switchTab",
+    },
+    settings = {
+        "clear", "define", "get", "getDetails", "getNames", "load",
+        "save", "set", "undefine", "unset",
+    },
+    http = {
+        "checkURL", "delete", "get", "post", "put", "request", "websocket",
+    },
+    paintutils = {
+        "drawBox", "drawFilledBox", "drawImage", "drawLine", "drawPixel",
+        "loadImage", "parseImage",
+    },
+    parallel = { "waitForAll", "waitForAny" },
+    window = { "create" },
+    multishell = {
+        "getCount", "getCurrent", "getFocus", "getTitle", "launch",
+        "setFocus", "setTitle",
+    },
+    gps = { "locate" },
+    disk = {
+        "eject", "getAudioTitle", "getID", "getLabel", "getMountPath",
+        "hasAudio", "hasData", "isPresent", "playAudio", "setLabel",
+        "stopAudio",
+    },
+    vector = { "new" },
+    pocket = { "equipBack", "unequipBack" },
+    commands = {
+        "exec", "execAsync", "getBlockInfo", "getBlockInfos",
+        "getBlockPosition", "list",
+    },
+}
+AC_MEMBERS.rs = AC_MEMBERS.redstone
+
+-- Merge live _G APIs/methods from the running CC:Tweaked environment
+do
+    local globalSeen = {}
+    for _, name in ipairs(AC_GLOBALS) do globalSeen[name] = true end
+
+    for k, v in pairs(_G) do
+        if type(k) == "string" and k:match("^[%a_][%w_]*$") then
+            if not globalSeen[k] then
+                globalSeen[k] = true
+                AC_GLOBALS[#AC_GLOBALS + 1] = k
+            end
+            if type(v) == "table" and k ~= "_G" then
+                local existing = AC_MEMBERS[k]
+                if not existing then
+                    existing = {}
+                    AC_MEMBERS[k] = existing
+                end
+                local seen = {}
+                for _, m in ipairs(existing) do seen[m] = true end
+                for mk in pairs(v) do
+                    if type(mk) == "string" and mk:match("^[%a_][%w_]*$") and not seen[mk] then
+                        seen[mk] = true
+                        existing[#existing + 1] = mk
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function closeAutocomplete()
+    ac.open = false
+    ac.items = {}
+    ac.selected = 1
+    ac.scroll = 0
+    ac.prefix = ""
+end
+
+local function isInStringOrComment(lineText, col)
+    if col <= 0 then return false end
+    local segments = tokenizeLuaLine(lineText, nil, true)
+    if not segments then return false end
+    for _, seg in ipairs(segments) do
+        if col >= seg.s and col <= seg.e then
+            return seg.color == SYNTAX_COLORS.string or seg.color == SYNTAX_COLORS.comment
+        end
+    end
+    return false
+end
+
+local function collectBufferSymbols(excludeLine, excludeStart, excludeEnd)
+    local idents = {}
+    local members = {}
+
+    for lineIdx = 1, #lines do
+        local text = lines[lineIdx]
+        local code = text:gsub("%-%-.*$", "")
+
+        local pos = 1
+        while true do
+            local s, e = code:find("[%a_][%w_]+", pos)
+            if not s then break end
+            if not (lineIdx == excludeLine and s == excludeStart and e == excludeEnd) then
+                idents[code:sub(s, e)] = true
+            end
+            pos = e + 1
+        end
+
+        for obj, _, mem in code:gmatch("([%a_][%w_]*)([%.:])([%a_][%w_]*)") do
+            if not members[obj] then members[obj] = {} end
+            members[obj][mem] = true
+        end
+    end
+
+    return idents, members
+end
+
+local function updateAutocomplete()
+    if not acEnabled or mode ~= "INSERT" or syntax ~= "lua" then
+        closeAutocomplete()
+        return
+    end
+
+    local lineText = lines[y] or ""
+    local before = lineText:sub(1, x - 1)
+    if isInStringOrComment(lineText, x - 1) then
+        closeAutocomplete()
+        return
+    end
+
+    local obj, sep, prefix = before:match("([%a_][%w_]*)([%.:])([%a_]?[%w_]*)$")
+    local candidates = {}
+    local seen = {}
+
+    local function addCandidate(name, kind, prio)
+        if seen[name] or name == prefix then return end
+        local exactCase = (#prefix == 0) or (name:sub(1, #prefix) == prefix)
+        local lowerMatch = exactCase or (name:lower():sub(1, #prefix) == prefix:lower())
+        if lowerMatch then
+            seen[name] = true
+            candidates[#candidates + 1] = {
+                text = name,
+                kind = kind,
+                prio = prio,
+                exactCase = exactCase,
+            }
+        end
+    end
+
+    if obj and sep then
+        local _, bufMembers = collectBufferSymbols(y, x - #prefix, x - 1)
+        if bufMembers[obj] then
+            for m in pairs(bufMembers[obj]) do
+                addCandidate(m, "buf", 1)
+            end
+        end
+        if AC_MEMBERS[obj] then
+            for _, m in ipairs(AC_MEMBERS[obj]) do
+                addCandidate(m, "api", 2)
+            end
+        elseif sep == ":" and AC_MEMBERS.string then
+            for _, m in ipairs(AC_MEMBERS.string) do
+                addCandidate(m, "api", 2)
+            end
+        end
+    else
+        prefix = before:match("([%a_][%w_]*)$")
+        if not prefix or #prefix < 1 then
+            closeAutocomplete()
+            return
+        end
+
+        local bufIdents = collectBufferSymbols(y, x - #prefix, x - 1)
+        for name in pairs(bufIdents) do
+            if not LUA_KEYWORDS[name] then
+                addCandidate(name, "buf", 1)
+            end
+        end
+        for _, name in ipairs(AC_KEYWORDS) do
+            addCandidate(name, "kw", 2)
+        end
+        for _, name in ipairs(AC_GLOBALS) do
+            addCandidate(name, "api", 3)
+        end
+    end
+
+    if #candidates == 0 then
+        closeAutocomplete()
+        return
+    end
+
+    table.sort(candidates, function(a, b)
+        if a.exactCase ~= b.exactCase then return a.exactCase end
+        if a.prio ~= b.prio then return a.prio < b.prio end
+        if #a.text ~= #b.text then return #a.text < #b.text end
+        return a.text < b.text
+    end)
+
+    -- Keep top 20 matches
+    local items = {}
+    for i = 1, math.min(20, #candidates) do
+        items[i] = candidates[i]
+    end
+
+    ac.open = true
+    ac.items = items
+    ac.selected = 1
+    ac.scroll = 0
+    ac.prefix = prefix
+end
+
+local function acceptAutocomplete()
+    if not ac.open or not ac.items[ac.selected] then return false end
+    local choice = ac.items[ac.selected].text
+    local line = lines[y]
+    local startPos = x - #ac.prefix
+    lines[y] = line:sub(1, startPos - 1) .. choice .. line:sub(x)
+    x = startPos + #choice
+    closeAutocomplete()
+    return true
+end
+
+local function countLuaBlockBalance()
+    local balance = 0
+    local state = nil
+    local openers = { ["function"] = true, ["if"] = true, ["for"] = true, ["while"] = true, ["repeat"] = true }
+    local closers = { ["end"] = true, ["until"] = true }
+
+    for i = 1, #lines do
+        local text = lines[i]
+        local segments
+        segments, state = tokenizeLuaLine(text, state, true)
+        if segments then
+            for _, seg in ipairs(segments) do
+                if seg.color == SYNTAX_COLORS.keyword then
+                    local slice = text:sub(seg.s, seg.e)
+                    for word in slice:gmatch("[%a_][%w_]*") do
+                        if openers[word] then
+                            balance = balance + 1
+                        elseif closers[word] then
+                            balance = balance - 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return balance
+end
+
 -- Load file
 if fs.exists(filename) then
     local file = fs.open(filename, "r")
@@ -458,10 +831,69 @@ local function redraw()
         local cmdScroll = math.max(0, #cmdText - (w - 1))
         term.write(cmdText:sub(cmdScroll + 1, cmdScroll + w))
         cmdCursorX = #cmdText - cmdScroll + 1
+    elseif mode == "INSERT" and ac.open and #ac.items > 0 then
+        local barText = "AC: Up/Down:pick  Right:accept  TAB:normal"
+        term.write(barText:sub(1, w))
     else
         local barText = message ~= "" and message or
             "TAB:normal  i:insert  yy:copy  p:paste  :w:save"
         term.write(barText:sub(1, w))
+    end
+
+    local cursorX = gutterWidth + ((x - 1) % textWidth) + 1
+    local cursorY = math.max(1, math.min(cursorVisualY - scroll, contentHeight))
+
+    -- Autocomplete popup
+    if mode == "INSERT" and ac.open and #ac.items > 0 and contentHeight >= 2 then
+        local maxVisible = math.min(5, #ac.items, contentHeight - 1)
+        if ac.selected - 1 < ac.scroll then
+            ac.scroll = ac.selected - 1
+        elseif ac.selected > ac.scroll + maxVisible then
+            ac.scroll = ac.selected - maxVisible
+        end
+
+        local maxLabel = 0
+        for i = ac.scroll + 1, ac.scroll + maxVisible do
+            local item = ac.items[i]
+            if item then
+                maxLabel = math.max(maxLabel, #item.text + #item.kind + 3)
+            end
+        end
+        local popupW = math.min(math.max(12, maxLabel), math.max(1, w - gutterWidth))
+        local popupX = math.max(gutterWidth + 1, cursorX - #ac.prefix)
+        if popupX + popupW - 1 > w then
+            popupX = math.max(gutterWidth + 1, w - popupW + 1)
+        end
+
+        local popupY = cursorY + 1
+        if popupY + maxVisible - 1 > contentHeight then
+            popupY = math.max(1, cursorY - maxVisible)
+        end
+
+        local selBg = hasColor and colors.blue or colors.white
+        local selFg = hasColor and colors.white or colors.black
+        local itemBg = hasColor and colors.gray or colors.black
+        local itemFg = colors.white
+        local kindFg = hasColor and colors.lightGray or colors.gray
+
+        for row = 1, maxVisible do
+            local idx = ac.scroll + row
+            local item = ac.items[idx]
+            if item then
+                local isSel = (idx == ac.selected)
+                local kindTag = " " .. item.kind
+                local nameSpace = math.max(1, popupW - #kindTag - 2)
+                local label = item.text:sub(1, nameSpace)
+                local pad = string.rep(" ", math.max(0, nameSpace - #label))
+
+                term.setCursorPos(popupX, popupY + row - 1)
+                term.setBackgroundColor(isSel and selBg or itemBg)
+                term.setTextColor(isSel and selFg or itemFg)
+                term.write(" " .. label .. pad)
+                term.setTextColor(isSel and selFg or kindFg)
+                term.write(kindTag .. " ")
+            end
+        end
     end
 
     -- Cursor
@@ -471,8 +903,6 @@ local function redraw()
         term.setCursorPos(math.min(cmdCursorX, w), h)
     else
         term.setTextColor(colors.white)
-        local cursorX = gutterWidth + ((x - 1) % textWidth) + 1
-        local cursorY = math.max(1, math.min(cursorVisualY - scroll, contentHeight))
         term.setCursorPos(math.min(cursorX, w), cursorY)
     end
     term.setCursorBlink(true)
@@ -520,16 +950,64 @@ local function backspace()
     end
 end
 
-local function newLine()
+local function newLine(smart)
     local line = lines[y]
     local before = line:sub(1, x - 1)
     local after = line:sub(x)
+    local indent = before:match("^(%s*)") or ""
+
+    if smart and syntax == "lua" then
+        local codeBefore = before:gsub("%-%-.*$", ""):gsub("%s+$", "")
+        local opensBlock = false
+        local closer = nil
+
+        if codeBefore:match("%f[%a_]function%s*[%w_%.%:]*%s*%([^%)]*%)$")
+            or codeBefore:match("%f[%a_]then$")
+            or codeBefore:match("%f[%a_]do$") then
+            opensBlock = true
+            closer = "end"
+        elseif codeBefore:match("%f[%a_]repeat$") then
+            opensBlock = true
+            closer = "until "
+        elseif codeBefore:match("%f[%a_]else$") or codeBefore:match("{$") then
+            opensBlock = true
+        end
+
+        if opensBlock then
+            local innerIndent = indent .. "    "
+            lines[y] = before
+            if closer and after:match("^%s*$") and countLuaBlockBalance() > 0 then
+                table.insert(lines, y + 1, innerIndent)
+                table.insert(lines, y + 2, indent .. closer)
+                y = y + 1
+                x = #innerIndent + 1
+                return
+            elseif codeBefore:match("{$") and after:match("^%s*}") then
+                table.insert(lines, y + 1, innerIndent)
+                table.insert(lines, y + 2, indent .. after:gsub("^%s+", ""))
+                y = y + 1
+                x = #innerIndent + 1
+                return
+            else
+                table.insert(lines, y + 1, innerIndent .. after:gsub("^%s+", ""))
+                y = y + 1
+                x = #innerIndent + 1
+                return
+            end
+        end
+
+        lines[y] = before
+        table.insert(lines, y + 1, indent .. after)
+        y = y + 1
+        x = #indent + 1
+        return
+    end
 
     lines[y] = before
-    table.insert(lines, y + 1, after)
+    table.insert(lines, y + 1, indent .. after)
 
     y = y + 1
-    x = 1
+    x = #indent + 1
 end
 
 local function deleteLine()
@@ -575,6 +1053,13 @@ local function command(cmd)
     elseif cmd == "syntax lua" or cmd == "syntax json" then
         syntax = cmd:match("^syntax%s+(.+)")
         message = "Syntax: " .. syntax
+    elseif cmd == "ac off" then
+        acEnabled = false
+        closeAutocomplete()
+        message = "Autocomplete off"
+    elseif cmd == "ac on" then
+        acEnabled = true
+        message = "Autocomplete on"
     else
         message = "Unknown command: " .. cmd
     end
@@ -591,6 +1076,7 @@ while running do
 
     elseif event == "paste" then
         if mode == "INSERT" then
+            closeAutocomplete()
             insertText(a)
             message = "Pasted"
             shouldRedraw = true
@@ -600,6 +1086,7 @@ while running do
         shouldRedraw = true
         if mode == "INSERT" then
             insertText(a)
+            updateAutocomplete()
 
         elseif mode == "COMMAND" then
             commandBuffer = commandBuffer .. a
@@ -615,7 +1102,7 @@ while running do
 
             elseif a == "o" then
                 x = #lines[y] + 1
-                newLine()
+                newLine(false)
                 mode = "INSERT"
 
             elseif a == "x" then
@@ -659,38 +1146,55 @@ while running do
         -- INSERT MODE
         if mode == "INSERT" then
             if a == keys.left then
+                closeAutocomplete()
                 x = math.max(1, x - 1)
                 shouldRedraw = true
 
             elseif a == keys.right then
-                x = math.min(#lines[y] + 1, x + 1)
-                shouldRedraw = true
+                if ac.open and acceptAutocomplete() then
+                    shouldRedraw = true
+                else
+                    x = math.min(#lines[y] + 1, x + 1)
+                    shouldRedraw = true
+                end
 
             elseif a == keys.up then
-                y = math.max(1, y - 1)
-                clamp()
+                if ac.open and #ac.items > 0 then
+                    ac.selected = ((ac.selected - 2) % #ac.items) + 1
+                else
+                    y = math.max(1, y - 1)
+                    clamp()
+                end
                 shouldRedraw = true
 
             elseif a == keys.down then
-                y = math.min(#lines, y + 1)
-                clamp()
+                if ac.open and #ac.items > 0 then
+                    ac.selected = (ac.selected % #ac.items) + 1
+                else
+                    y = math.min(#lines, y + 1)
+                    clamp()
+                end
                 shouldRedraw = true
 
             elseif a == keys.backspace then
                 backspace()
+                updateAutocomplete()
                 shouldRedraw = true
 
             elseif a == keys.enter then
-                newLine()
+                closeAutocomplete()
+                newLine(true)
                 shouldRedraw = true
 
             elseif a == keys.delete then
                 local line = lines[y]
                 lines[y] = line:sub(1, x - 1) ..
                     line:sub(x + 1)
+                updateAutocomplete()
                 shouldRedraw = true
 
             elseif a == keys.tab then
+                closeAutocomplete()
                 mode = "NORMAL"
                 x = math.max(1, x - 1)
                 clamp()
