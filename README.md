@@ -1,0 +1,92 @@
+# ccpt - ComputerCraft Package Tool
+
+ccpt is a small package manager for [CC:Tweaked](https://tweaked.cc/). It downloads Lua programs from this repository, tracks their versions and metadata, and adds installed programs to the ComputerCraft shell PATH.
+
+## Requirements
+
+- CC:Tweaked on Minecraft 1.20.1 or later
+- The HTTP API enabled in the ComputerCraft server configuration
+- Internet access from the in-game computer
+
+## Installation
+
+From a CC:Tweaked shell, download and run the package manager:
+
+```lua
+wget https://raw.githubusercontent.com/GGQQmax/cc_package_tool/refs/heads/master/ccpt.lua
+ccpt
+```
+
+Alternatively, download and run it in one step:
+
+```lua
+wget run https://raw.githubusercontent.com/GGQQmax/cc_package_tool/refs/heads/master/ccpt.lua
+```
+
+After installation, ccpt is available through the shell. Installed packages are placed in `/ccpt/bin`; ccpt updates the shell PATH and adds a startup hook at `/startup/99_ccpt_path.lua` so the packages remain available after reboot.
+
+## Usage
+
+```text
+ccpt install <package> [package2 ...] [--force]
+ccpt remove <package> [package2 ...]
+ccpt list
+ccpt help
+```
+
+- `install` downloads one or more packages. Package names do not need a `.lua` suffix.
+- `--force` or `-f` reinstalls a package, including a downgrade to an older remote version.
+- `remove`, `rm`, and `uninstall` remove one or more installed packages.
+- `list` or `ls` shows installed packages, versions, descriptions, and missing files.
+- `help`, `-h`, and `--help` display command usage.
+
+### Examples
+
+Install one or more packages:
+
+```lua
+ccpt install ccvi
+ccpt install ccvi ccfetch
+```
+
+Force a reinstall:
+
+```lua
+ccpt install ccvi --force
+```
+
+List, remove, or uninstall packages:
+
+```lua
+ccpt list
+ccpt remove ccvi
+ccpt uninstall ccfetch
+```
+
+## Available packages
+
+| Package | Command | Description |
+| --- | --- | --- |
+| `ccvi` | `ccvi <filename>` | Vim-like text editor with syntax highlighting |
+| `ccfetch` | `ccfetch` | GUI system information and peripheral display |
+
+## Files and directories
+
+| Path | Purpose |
+| --- | --- |
+| `/ccpt.lua` | Main ccpt program downloaded during installation |
+| `/ccpt/bin` | Installed package scripts |
+| `/.ccpt/installed.json` | Installed package database |
+| `/startup/99_ccpt_path.lua` | Startup hook that restores `/ccpt/bin` in the shell PATH |
+
+## Package repository
+
+Packages are Lua scripts in [`repo/`](repo/). To publish package metadata, place header tags near the top of the script:
+
+```lua
+-- @version 1.0.0
+-- @description A short description
+-- @author Your name
+```
+
+Package filenames must contain only letters, numbers, `_`, or `-`, followed by `.lua`. The script must be available at `repo/<package-name>.lua` on the repository's `master` branch.
