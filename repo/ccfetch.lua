@@ -1,5 +1,6 @@
 -- @version 1.0.0
 -- @description ccFetch - A ComputerCraft System Information Fetcher
+-- @author ggqqmax
 
 -- ============================================================
 -- ccFetch (ccFetch)
