@@ -149,7 +149,7 @@ local function initComponents()
     local txa1 = addComponent({
         name = "txa1",
         type = "textarea",
-        x = 28, y = 3, w = 24, h = 10,
+        x = 28, y = 3, w = 24, h = 6,
         bgColor = colors.black,
         fgColor = colors.lime,
         lines = { "" },
@@ -157,7 +157,7 @@ local function initComponents()
     local txa3 = addComponent({
         name = "txa3",
         type = "textarea",
-        x = 28, y = 13, w = 24, h = 6,
+        x = 28, y = 9, w = 24, h = 10,
         bgColor = colors.black,
         fgColor = colors.lime,
         lines = { "" },
