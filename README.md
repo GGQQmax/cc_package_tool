@@ -10,17 +10,17 @@ ccpt is a small package manager for [CC:Tweaked](https://tweaked.cc/). It downlo
 
 ## Installation
 
-From a CC:Tweaked shell, download and run the package manager:
+From a CC:Tweaked shell, install (or update) ccpt with a single command:
+
+```lua
+wget run https://raw.githubusercontent.com/GGQQmax/cc_package_tool/refs/heads/master/install.lua
+```
+
+Alternatively, download `ccpt.lua` manually:
 
 ```lua
 wget https://raw.githubusercontent.com/GGQQmax/cc_package_tool/refs/heads/master/ccpt.lua
 ccpt
-```
-
-Alternatively, download and run it in one step:
-
-```lua
-wget run https://raw.githubusercontent.com/GGQQmax/cc_package_tool/refs/heads/master/ccpt.lua
 ```
 
 After installation, ccpt is available through the shell. Installed packages are placed in `/ccpt/bin`; ccpt updates the shell PATH, registers shell tab-completion for itself and installed packages, and adds startup hooks at `/startup/99_ccpt_path.lua` and `/startup/99_ccpt_completion.lua` so everything remains available after reboot.

@@ -836,6 +836,7 @@ local function printUsage()
 end
 
 local function main(args)
+    ensurePathConfigured()
     ensureCompletionConfigured()
 
     local cmd = args[1]
