@@ -1,4 +1,4 @@
 -- @version 1.0.0
 -- @description Why this is missing on CC:Tweaked
 -- @author ggqqmax
--- @dependence cat,touch, head,tail,grep,pwd
+-- @dependence cat, touch, head, tail, grep, pwd
