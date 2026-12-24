@@ -9,7 +9,7 @@ local DB_PATH = DB_DIR .. "/installed.json"
 local STARTUP_DIR = "/startup"
 local STARTUP_PATH_HOOK = STARTUP_DIR .. "/99_ccpt_path.lua"
 local STARTUP_COMPLETION_HOOK = STARTUP_DIR .. "/99_ccpt_completion.lua"
-local COMPLETION_HOOK_HEADER = "-- Added automatically by ccpt (completion v1)"
+local COMPLETION_HOOK_HEADER = "-- Added automatically by ccpt (completion v2)"
 local HEADER_SCAN_LINES = 30
 
 local function printColor(color, text)
@@ -265,19 +265,25 @@ local function saveDB(db)
     return true
 end
 
-local function buildCcptCompletion()
-    local completion = getCompletionLib()
-    if not completion or not completion.choice then
-        return nil
+local function completeChoice(text, choices, addSpace)
+    text = type(text) == "string" and text or ""
+    local results = {}
+    for _, item in ipairs(choices) do
+        if item:sub(1, #text) == text then
+            results[#results + 1] = item:sub(#text + 1) .. (addSpace and " " or "")
+        end
     end
+    return results
+end
 
+local function buildCcptCompletion()
     local subcommands = { "install", "remove", "list", "help" }
-    return function(sh, index, argument, previous)
+    return function(_, index, argument, previous)
         if index == 1 then
-            return completion.choice(sh, argument, subcommands, true)
+            return completeChoice(argument, subcommands, true)
         end
 
-        local cmd = previous[2] and previous[2]:lower() or ""
+        local cmd = (type(previous) == "table" and type(previous[2]) == "string") and previous[2]:lower() or ""
         if cmd == "remove" or cmd == "rm" or cmd == "uninstall" or cmd == "install" or cmd == "i" then
             local used = {}
             for i = 3, #previous do
@@ -301,7 +307,7 @@ local function buildCcptCompletion()
                 choices[#choices + 1] = name
             end
 
-            return completion.choice(sh, argument, choices, true)
+            return completeChoice(argument, choices, true)
         end
 
         return {}
@@ -408,13 +414,24 @@ local function writeCompletionStartupHook(ccptProgramPath)
         "    return completion.build(unpackFn(specs, 1, count))",
         "end",
         "",
-        "if completion.choice then",
-        "    local subcommands = { \"install\", \"remove\", \"list\", \"help\" }",
-        "    local ccptComplete = function(sh, index, argument, previous)",
-        "        if index == 1 then",
-        "            return completion.choice(sh, argument, subcommands, true)",
+        "local function completeChoice(text, choices, addSpace)",
+        "    text = type(text) == \"string\" and text or \"\"",
+        "    local results = {}",
+        "    for _, item in ipairs(choices) do",
+        "        if item:sub(1, #text) == text then",
+        "            results[#results + 1] = item:sub(#text + 1) .. (addSpace and \" \" or \"\")",
         "        end",
-        "        local cmd = previous[2] and previous[2]:lower() or \"\"",
+        "    end",
+        "    return results",
+        "end",
+        "",
+        "do",
+        "    local subcommands = { \"install\", \"remove\", \"list\", \"help\" }",
+        "    local ccptComplete = function(_, index, argument, previous)",
+        "        if index == 1 then",
+        "            return completeChoice(argument, subcommands, true)",
+        "        end",
+        "        local cmd = (type(previous) == \"table\" and type(previous[2]) == \"string\") and previous[2]:lower() or \"\"",
         "        if cmd == \"remove\" or cmd == \"rm\" or cmd == \"uninstall\" or cmd == \"install\" or cmd == \"i\" then",
         "            local used = {}",
         "            for i = 3, #previous do used[previous[i]] = true end",
@@ -427,13 +444,14 @@ local function writeCompletionStartupHook(ccptProgramPath)
         "            end",
         "            table.sort(names)",
         "            for _, name in ipairs(names) do choices[#choices + 1] = name end",
-        "            return completion.choice(sh, argument, choices, true)",
+        "            return completeChoice(argument, choices, true)",
         "        end",
         "        return {}",
         "    end",
         "    local resolved = shell.resolveProgram and shell.resolveProgram(\"ccpt\") or nil",
         "    if resolved and resolved ~= \"\" then",
-        "        shell.setCompletionFunction(norm(resolved), ccptComplete)",
+        "        local target = norm(resolved)",
+        "        if target ~= \"\" then shell.setCompletionFunction(target, ccptComplete) end",
         "    elseif fs.exists(\"/\" .. FALLBACK_CCPT) then",
         "        shell.setCompletionFunction(FALLBACK_CCPT, ccptComplete)",
         "    end",
