@@ -1,6 +1,7 @@
 -- @version 1.0.0
 -- @description Why this is missing on CC:Tweaked
 -- @author ggqqmax
+-- @completion none file...
 
 local args = { ... }
 if #args < 2 then print("Usage: grep <pattern> <file...>") return end

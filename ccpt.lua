@@ -1,5 +1,5 @@
 -- ccpt - ComputerCraft Package Tool
--- @version 1.1.0
+-- @version 1.2.0
 -- @description Simple package manager for CC:Tweaked
 
 local REPO_BASE_URL = "https://raw.githubusercontent.com/GGQQmax/cc_package_tool/refs/heads/master/repo/"
@@ -8,6 +8,8 @@ local DB_DIR = "/.ccpt"
 local DB_PATH = DB_DIR .. "/installed.json"
 local STARTUP_DIR = "/startup"
 local STARTUP_PATH_HOOK = STARTUP_DIR .. "/99_ccpt_path.lua"
+local STARTUP_COMPLETION_HOOK = STARTUP_DIR .. "/99_ccpt_completion.lua"
+local COMPLETION_HOOK_HEADER = "-- Added automatically by ccpt (completion v1)"
 local HEADER_SCAN_LINES = 30
 
 local function printColor(color, text)
@@ -101,6 +103,126 @@ local function ensurePathConfigured()
     end
 end
 
+local function normalizeProgramPath(path)
+    if not path or path == "" then
+        return nil
+    end
+    if fs and fs.combine then
+        return fs.combine("", path)
+    end
+    return (path:gsub("^/+", ""))
+end
+
+local function getCompletionLib()
+    if not require then
+        return nil
+    end
+    local ok, lib = pcall(require, "cc.shell.completion")
+    if ok and type(lib) == "table" then
+        return lib
+    end
+    return nil
+end
+
+local function buildCompletionFunction(specStr)
+    if type(specStr) ~= "string" or trim(specStr) == "" then
+        return nil
+    end
+    local completion = getCompletionLib()
+    if not completion or not completion.build then
+        return nil
+    end
+
+    local named = {
+        file = completion.file,
+        dir = completion.dir,
+        dirorfile = completion.dirOrFile,
+        program = completion.program,
+        programwithargs = completion.programWithArgs,
+        peripheral = completion.peripheral,
+        side = completion.side,
+        setting = completion.setting,
+        help = completion.help,
+        command = completion.command,
+    }
+
+    local specs = {}
+    local count = 0
+    for token in specStr:gmatch("%S+") do
+        count = count + 1
+        local many = false
+        if token:sub(-3) == "..." then
+            many = true
+            token = token:sub(1, -4)
+        elseif token:sub(-1) == "*" then
+            many = true
+            token = token:sub(1, -2)
+        end
+
+        local lower = token:lower()
+        if lower == "none" or lower == "-" then
+            specs[count] = nil
+        elseif lower:sub(1, 7) == "choice:" then
+            local rawChoices = token:sub(8)
+            local choices = {}
+            for item in rawChoices:gmatch("[^,|]+") do
+                item = trim(item)
+                if item ~= "" then
+                    choices[#choices + 1] = item
+                end
+            end
+            if #choices > 0 and completion.choice then
+                local entry = { completion.choice, choices }
+                if many then
+                    entry.many = true
+                end
+                specs[count] = entry
+            else
+                specs[count] = nil
+            end
+        else
+            local fn = named[lower]
+            if fn then
+                specs[count] = many and { fn, many = true } or fn
+            else
+                specs[count] = nil
+            end
+        end
+    end
+
+    if count == 0 then
+        return nil
+    end
+
+    local unpackFn = table.unpack or unpack
+    return completion.build(unpackFn(specs, 1, count))
+end
+
+local function registerPackageCompletion(path, specStr)
+    if not shell or not shell.setCompletionFunction then
+        return
+    end
+    local normPath = normalizeProgramPath(path)
+    if not normPath then
+        return
+    end
+    local fn = buildCompletionFunction(specStr)
+    if fn then
+        shell.setCompletionFunction(normPath, fn)
+    end
+end
+
+local function clearPackageCompletion(path)
+    if not shell or not shell.setCompletionFunction then
+        return
+    end
+    local normPath = normalizeProgramPath(path)
+    if not normPath then
+        return
+    end
+    shell.setCompletionFunction(normPath, function() return {} end)
+end
+
 local function loadDB()
     if not fs.exists(DB_PATH) then
         return { packages = {} }
@@ -143,17 +265,230 @@ local function saveDB(db)
     return true
 end
 
+local function buildCcptCompletion()
+    local completion = getCompletionLib()
+    if not completion or not completion.choice then
+        return nil
+    end
+
+    local subcommands = { "install", "remove", "list", "help" }
+    return function(sh, index, argument, previous)
+        if index == 1 then
+            return completion.choice(sh, argument, subcommands, true)
+        end
+
+        local cmd = previous[2] and previous[2]:lower() or ""
+        if cmd == "remove" or cmd == "rm" or cmd == "uninstall" or cmd == "install" or cmd == "i" then
+            local used = {}
+            for i = 3, #previous do
+                used[previous[i]] = true
+            end
+
+            local choices = {}
+            if not used["--force"] and not used["-f"] then
+                choices[#choices + 1] = "--force"
+            end
+
+            local db = loadDB()
+            local names = {}
+            for name in pairs(db.packages) do
+                if not used[name] then
+                    names[#names + 1] = name
+                end
+            end
+            table.sort(names)
+            for _, name in ipairs(names) do
+                choices[#choices + 1] = name
+            end
+
+            return completion.choice(sh, argument, choices, true)
+        end
+
+        return {}
+    end
+end
+
+local function writeCompletionStartupHook(ccptProgramPath)
+    if fs.exists(STARTUP_DIR) and not fs.isDir(STARTUP_DIR) then
+        return
+    end
+
+    if fs.exists(STARTUP_COMPLETION_HOOK) then
+        local rf = fs.open(STARTUP_COMPLETION_HOOK, "r")
+        if rf then
+            local firstLine = rf.readLine()
+            rf.close()
+            if firstLine == COMPLETION_HOOK_HEADER then
+                return
+            end
+            if not firstLine or not firstLine:find("^%-%- Added automatically by ccpt") then
+                return
+            end
+        end
+    end
+
+    ensureDir(STARTUP_DIR)
+    local f = fs.open(STARTUP_COMPLETION_HOOK, "w")
+    if not f then
+        return
+    end
+
+    local fallbackProgram = normalizeProgramPath(ccptProgramPath) or "ccpt.lua"
+    local script = table.concat({
+        COMPLETION_HOOK_HEADER,
+        "if not shell or not shell.setCompletionFunction or not require then return end",
+        "local ok, completion = pcall(require, \"cc.shell.completion\")",
+        "if not ok or type(completion) ~= \"table\" then return end",
+        "",
+        "local DB_PATH = " .. string.format("%q", DB_PATH),
+        "local FALLBACK_CCPT = " .. string.format("%q", fallbackProgram),
+        "",
+        "local function trim(s) return (s:gsub(\"^%s+\", \"\"):gsub(\"%s+$\", \"\")) end",
+        "local function norm(p) return (fs and fs.combine) and fs.combine(\"\", p) or (p:gsub(\"^/+\", \"\")) end",
+        "",
+        "local function loadInstalledNames()",
+        "    if not fs.exists(DB_PATH) then return {} end",
+        "    local rf = fs.open(DB_PATH, \"r\")",
+        "    if not rf then return {} end",
+        "    local raw = rf.readAll()",
+        "    rf.close()",
+        "    local okJ, data = pcall(textutils.unserialiseJSON, raw or \"\")",
+        "    if not okJ or type(data) ~= \"table\" or type(data.packages) ~= \"table\" then return {} end",
+        "    return data.packages",
+        "end",
+        "",
+        "local function buildSpec(specStr)",
+        "    if type(specStr) ~= \"string\" or trim(specStr) == \"\" or not completion.build then return nil end",
+        "    local named = {",
+        "        file = completion.file,",
+        "        dir = completion.dir,",
+        "        dirorfile = completion.dirOrFile,",
+        "        program = completion.program,",
+        "        programwithargs = completion.programWithArgs,",
+        "        peripheral = completion.peripheral,",
+        "        side = completion.side,",
+        "        setting = completion.setting,",
+        "        help = completion.help,",
+        "        command = completion.command,",
+        "    }",
+        "    local specs, count = {}, 0",
+        "    for token in specStr:gmatch(\"%S+\") do",
+        "        count = count + 1",
+        "        local many = false",
+        "        if token:sub(-3) == \"...\" then",
+        "            many = true",
+        "            token = token:sub(1, -4)",
+        "        elseif token:sub(-1) == \"*\" then",
+        "            many = true",
+        "            token = token:sub(1, -2)",
+        "        end",
+        "        local lower = token:lower()",
+        "        if lower == \"none\" or lower == \"-\" then",
+        "            specs[count] = nil",
+        "        elseif lower:sub(1, 7) == \"choice:\" then",
+        "            local choices = {}",
+        "            for item in token:sub(8):gmatch(\"[^,|]+\") do",
+        "                item = trim(item)",
+        "                if item ~= \"\" then choices[#choices + 1] = item end",
+        "            end",
+        "            if #choices > 0 and completion.choice then",
+        "                local entry = { completion.choice, choices }",
+        "                if many then entry.many = true end",
+        "                specs[count] = entry",
+        "            else",
+        "                specs[count] = nil",
+        "            end",
+        "        else",
+        "            local fn = named[lower]",
+        "            specs[count] = fn and (many and { fn, many = true } or fn) or nil",
+        "        end",
+        "    end",
+        "    if count == 0 then return nil end",
+        "    local unpackFn = table.unpack or unpack",
+        "    return completion.build(unpackFn(specs, 1, count))",
+        "end",
+        "",
+        "if completion.choice then",
+        "    local subcommands = { \"install\", \"remove\", \"list\", \"help\" }",
+        "    local ccptComplete = function(sh, index, argument, previous)",
+        "        if index == 1 then",
+        "            return completion.choice(sh, argument, subcommands, true)",
+        "        end",
+        "        local cmd = previous[2] and previous[2]:lower() or \"\"",
+        "        if cmd == \"remove\" or cmd == \"rm\" or cmd == \"uninstall\" or cmd == \"install\" or cmd == \"i\" then",
+        "            local used = {}",
+        "            for i = 3, #previous do used[previous[i]] = true end",
+        "            local choices = {}",
+        "            if not used[\"--force\"] and not used[\"-f\"] then choices[#choices + 1] = \"--force\" end",
+        "            local pkgs = loadInstalledNames()",
+        "            local names = {}",
+        "            for name in pairs(pkgs) do",
+        "                if not used[name] then names[#names + 1] = name end",
+        "            end",
+        "            table.sort(names)",
+        "            for _, name in ipairs(names) do choices[#choices + 1] = name end",
+        "            return completion.choice(sh, argument, choices, true)",
+        "        end",
+        "        return {}",
+        "    end",
+        "    local resolved = shell.resolveProgram and shell.resolveProgram(\"ccpt\") or nil",
+        "    if resolved and resolved ~= \"\" then",
+        "        shell.setCompletionFunction(norm(resolved), ccptComplete)",
+        "    elseif fs.exists(\"/\" .. FALLBACK_CCPT) then",
+        "        shell.setCompletionFunction(FALLBACK_CCPT, ccptComplete)",
+        "    end",
+        "end",
+        "",
+        "local pkgs = loadInstalledNames()",
+        "for _, info in pairs(pkgs) do",
+        "    if type(info) == \"table\" and type(info.completion) == \"string\" and info.completion ~= \"\" and type(info.path) == \"string\" and fs.exists(info.path) then",
+        "        local fn = buildSpec(info.completion)",
+        "        if fn then",
+        "            shell.setCompletionFunction(norm(info.path), fn)",
+        "        end",
+        "    end",
+        "end",
+        "",
+    }, "\n")
+
+    f.write(script)
+    f.close()
+end
+
+local function ensureCompletionConfigured()
+    if not shell or not shell.setCompletionFunction then
+        return
+    end
+
+    local ccptFn = buildCcptCompletion()
+    local running = shell.getRunningProgram and normalizeProgramPath(shell.getRunningProgram()) or nil
+    local resolved = shell.resolveProgram and normalizeProgramPath(shell.resolveProgram("ccpt")) or nil
+
+    if ccptFn then
+        if running then
+            shell.setCompletionFunction(running, ccptFn)
+        end
+        if resolved and resolved ~= running then
+            shell.setCompletionFunction(resolved, ccptFn)
+        end
+    end
+
+    writeCompletionStartupHook(running or resolved or "ccpt.lua")
+end
+
 -- Parse header metadata comments from the top of a Lua file:
 --   -- @version 1.0.0
 --   -- @description Some description
 --   -- @author Name
 --   -- @dependence PackageName [PackageName2 ...]
+--   -- @completion choice:pwd,cat,touch,head,tail,grep,wc file...
 local function parseHeaderMetadata(content)
     local meta = {
         version = nil,
         description = nil,
         author = nil,
         dependence = {},
+        completion = nil,
     }
     local seenDeps = {}
 
@@ -182,6 +517,8 @@ local function parseHeaderMetadata(content)
                         table.insert(meta.dependence, depName)
                     end
                 end
+            elseif (tag == "completion" or tag == "complete") and not meta.completion then
+                meta.completion = value
             end
         end
     end
@@ -358,6 +695,7 @@ local function installPackage(rawName, force, state)
         description = meta.description or "",
         author = meta.author or "",
         dependencies = meta.dependence,
+        completion = meta.completion,
         path = targetPath,
         source = url,
         installed_at = now,
@@ -371,6 +709,12 @@ local function installPackage(rawName, force, state)
     end
 
     ensurePathConfigured()
+    if meta.completion then
+        registerPackageCompletion(targetPath, meta.completion)
+    elseif existing and existing.completion then
+        clearPackageCompletion(targetPath)
+    end
+    ensureCompletionConfigured()
 
     if prevVersion and prevVersion ~= remoteVersion then
         printSuccess("Updated " .. pkgName .. ": v" .. prevVersion .. " -> v" .. remoteVersion)
@@ -422,6 +766,8 @@ local function removePackage(rawName, force)
         fs.delete(targetPath)
     end
 
+    clearPackageCompletion(targetPath)
+
     db.packages[pkgName] = nil
     local saved, saveErr = saveDB(db)
     if not saved then
@@ -472,6 +818,8 @@ local function printUsage()
 end
 
 local function main(args)
+    ensureCompletionConfigured()
+
     local cmd = args[1]
     if not cmd or cmd == "help" or cmd == "-h" or cmd == "--help" then
         printUsage()

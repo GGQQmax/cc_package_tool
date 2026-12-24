@@ -1,6 +1,7 @@
 -- @version 1.0.0
 -- @description Vim-like text editor for CC:Tweaked
 -- @author ggqqmax
+-- @completion file
 -- Vim for CC:Tweaked
 -- Usage: vim <filename>
 -- TAB replaces ESC

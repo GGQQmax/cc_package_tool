@@ -23,7 +23,7 @@ Alternatively, download and run it in one step:
 wget run https://raw.githubusercontent.com/GGQQmax/cc_package_tool/refs/heads/master/ccpt.lua
 ```
 
-After installation, ccpt is available through the shell. Installed packages are placed in `/ccpt/bin`; ccpt updates the shell PATH and adds a startup hook at `/startup/99_ccpt_path.lua` so the packages remain available after reboot.
+After installation, ccpt is available through the shell. Installed packages are placed in `/ccpt/bin`; ccpt updates the shell PATH, registers shell tab-completion for itself and installed packages, and adds startup hooks at `/startup/99_ccpt_path.lua` and `/startup/99_ccpt_completion.lua` so everything remains available after reboot.
 
 ## Usage
 
@@ -80,6 +80,7 @@ ccpt uninstall ccfetch
 | `/ccpt/bin` | Installed package scripts |
 | `/.ccpt/installed.json` | Installed package database |
 | `/startup/99_ccpt_path.lua` | Startup hook that restores `/ccpt/bin` in the shell PATH |
+| `/startup/99_ccpt_completion.lua` | Startup hook that registers shell tab-completion for `ccpt` and installed packages |
 
 ## Package repository
 
@@ -90,6 +91,15 @@ Packages are Lua scripts in [`repo/`](repo/). To publish package metadata, place
 -- @description A short description
 -- @author Your name
 -- @dependence ccluaframeform
+-- @completion choice:pwd,cat,touch,head,tail,grep,wc file...
 ```
 
 Multiple dependencies can be listed on separate `-- @dependence` lines or separated by spaces/commas on the same line. Package filenames must contain only letters, numbers, `_`, or `-`, followed by `.lua`. The script must be available at `repo/<package-name>.lua` on the repository's `master` branch.
+
+### Shell tab-completion (`-- @completion`)
+
+Packages can declare CC:Tweaked shell tab-completion using `-- @completion <spec>` with space-separated positional argument tokens. Append `...` (or `*`) to repeat a completer for remaining arguments (`many = true`):
+
+- `file`, `dir`, `dirOrFile`, `program`, `programWithArgs`, `peripheral`, `side`, `setting`, `help`, `command`
+- `choice:a,b,c` (or `choice:a|b|c`) for a fixed list of choices
+- `none` (or `-`) to skip completion for an argument position (e.g. `-- @completion none file...` for `grep <pattern> <file...>`)
