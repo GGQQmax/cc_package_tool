@@ -1,6 +1,7 @@
--- @version 1.0.0
+-- @version 1.1.0
 -- @description ccFetch - A ComputerCraft System Information Fetcher
 -- @author ggqqmax
+-- @dependence ccluaframeform
 
 -- ============================================================
 -- ccFetch (ccFetch)
@@ -9,128 +10,52 @@
 -- Auto-Update: Every 5s via os.startTimer
 -- ============================================================
 
-local screen = term.current()
+local LuaFrameForm = require("ccluaframeform")
 
-local ccFetch = {
+local ccFetch = LuaFrameForm.new({
     title = "ccFetch",
     width = 51,
     height = 19,
     bgColor = colors.black,
     updateEnabled = true,
     updateInterval = 5,
-    running = true,
-    focused = nil,
-    components = {},
-    byName = {},
-}
-
--- ------------------------------------------------------------
--- Drawing Helpers
--- ------------------------------------------------------------
-local function fillRect(x, y, w, h, bg, fg, ch)
-    screen.setBackgroundColor(bg)
-    if fg then screen.setTextColor(fg) end
-    local row = string.rep(ch or " ", math.max(0, w))
-    for dy = 0, h - 1 do
-        screen.setCursorPos(x, y + dy)
-        screen.write(row)
-    end
-end
-
-local function clampText(str, maxLen)
-    str = tostring(str or "")
-    if #str > maxLen then return string.sub(str, 1, math.max(0, maxLen)) end
-    return str
-end
-
-local function drawAlignedText(x, y, w, text, align, bg, fg)
-    local s = clampText(text, w)
-    local ox = x
-    if align == "center" then
-        ox = x + math.floor((w - #s) / 2)
-    elseif align == "right" then
-        ox = x + (w - #s)
-    end
-    screen.setBackgroundColor(bg)
-    screen.setTextColor(fg)
-    screen.setCursorPos(ox, y)
-    screen.write(s)
-end
-
-local function hitTest(c, px, py)
-    return c.visible ~= false
-        and px >= c.x and px <= c.x + c.w - 1
-        and py >= c.y and py <= c.y + c.h - 1
-end
-
--- ------------------------------------------------------------
--- Component Renderers
--- ------------------------------------------------------------
-local renderers = {}
-
-function renderers.window(c)
-    fillRect(c.x, c.y, c.w, c.h, c.bgColor, c.fgColor, " ")
-    fillRect(c.x, c.y, c.w, 1, c.accentColor, c.titleFgColor, " ")
-    local titleW = c.showClose and math.max(0, c.w - 4) or math.max(0, c.w - 2)
-    screen.setCursorPos(c.x + 1, c.y)
-    screen.write(clampText(c.title, titleW))
-    if c.showClose and c.w >= 4 then
-        screen.setBackgroundColor(colors.red)
-        screen.setTextColor(colors.white)
-        screen.setCursorPos(c.x + c.w - 3, c.y)
-        screen.write(" X ")
-    end
-end
-
-function renderers.textarea(c)
-    fillRect(c.x, c.y, c.w, c.h, c.bgColor, c.fgColor, " ")
-    for i = 1, math.min(#c.lines, c.h) do
-        screen.setCursorPos(c.x, c.y + i - 1)
-        screen.setBackgroundColor(c.bgColor)
-        screen.setTextColor(c.fgColor)
-        screen.write(clampText(c.lines[i], c.w))
-    end
-end
+})
 
 -- ------------------------------------------------------------
 -- Form Lifecycle & Periodic Display Update Events
 -- ------------------------------------------------------------
 local function ccFetch_onUpdate(form, tick)
-    ccFetch.byName.txa1.lines[1] = os.version()
+    form.byName.txa1.lines[1] = os.version()
+    form.byName.txa1.lines[2] = "ComputerID: " .. os.getComputerID()
+    form.byName.txa1.lines[3] = "Today is: "
+    form.byName.txa1.lines[4] = os.date()
+    form.byName.txa1.lines[5] = "uptime: "
+    form.byName.txa1.lines[6] = os.clock()
 
-    ccFetch.byName.txa1.lines[2] = "ComputerID: " .. os.getComputerID()
-
-    ccFetch.byName.txa1.lines[3] = "Today is: "
-    ccFetch.byName.txa1.lines[4] = os.date()
-    ccFetch.byName.txa1.lines[5] = "uptime: "
-    ccFetch.byName.txa1.lines[6] = os.clock()
-
-
+    local lines = { "" }
     local names = peripheral.getNames()
     for i, name in ipairs(names) do
-      local pType = peripheral.getType(name)
-      ccFetch.byName.txa3.lines[i + 1] = i .. ": " .. name .. " (" .. tostring(pType) .. ")"
+        local pType = peripheral.getType(name)
+        lines[i + 1] = i .. ": " .. name .. " (" .. tostring(pType) .. ")"
     end
+    form.byName.txa3.lines = lines
 end
+
+ccFetch.onInit = ccFetch_onUpdate
+ccFetch.onUpdate = ccFetch_onUpdate
 
 -- ------------------------------------------------------------
 -- Component Event Handlers (Edit your custom Lua logic here)
 -- ------------------------------------------------------------
 local function frm1_onClose(self)
-    ccFetch.running = false
+    ccFetch:close()
 end
 
 -- ------------------------------------------------------------
 -- initComponents() - Generated Form Layout
 -- ------------------------------------------------------------
-local function addComponent(comp)
-    table.insert(ccFetch.components, comp)
-    ccFetch.byName[comp.name] = comp
-    return comp
-end
-
 local function initComponents()
-    local frm1 = addComponent({
+    ccFetch:addComponent({
         name = "frm1",
         type = "window",
         x = 1, y = 1, w = 51, h = 19,
@@ -142,7 +67,7 @@ local function initComponents()
         showClose = true,
         onClose = frm1_onClose,
     })
-    local txa2 = addComponent({
+    ccFetch:addComponent({
         name = "txa2",
         type = "textarea",
         x = 1, y = 3, w = 27, h = 15,
@@ -150,7 +75,7 @@ local function initComponents()
         fgColor = colors.yellow,
         lines = { "JIIIHHGGGFFFFBDLKJIIFECFIH", "J                        W", "D XAAAAAAAAAAAAAAAAAAAAX V", "Q XA  AAAAAAAAAAAAAAAAAX T", "X XAAA  AAAAAAAAAAAAAAAX S", "  YA  AAA    AAAAAAAAAAX S", "   YBAAAAAAAAAAAAAAAAAAX U", "R                        X", "U                         ", "Z  AAAAAAAAAAAAAAAAAAAR   ", "Z  AAAAAAAAAAAAAAAAAAAA   ", "Y                        S", "Z                   CCC  U", "Z                        S", "LHHHGGGGGGGGGGGFFGGGGGGGHH" },
     })
-    local txa1 = addComponent({
+    ccFetch:addComponent({
         name = "txa1",
         type = "textarea",
         x = 28, y = 3, w = 24, h = 6,
@@ -158,7 +83,7 @@ local function initComponents()
         fgColor = colors.lime,
         lines = { "" },
     })
-    local txa3 = addComponent({
+    ccFetch:addComponent({
         name = "txa3",
         type = "textarea",
         x = 28, y = 9, w = 24, h = 10,
@@ -168,96 +93,5 @@ local function initComponents()
     })
 end
 
--- ------------------------------------------------------------
--- Render & Main Event Loop
--- ------------------------------------------------------------
-local function draw()
-    screen.setBackgroundColor(ccFetch.bgColor)
-    screen.clear()
-    for _, c in ipairs(ccFetch.components) do
-        if c.visible ~= false and renderers[c.type] then
-            renderers[c.type](c)
-        end
-    end
-end
-
-local function handlePointer(px, py)
-    ccFetch.focused = nil
-    -- Walk top-most components first
-    for i = #ccFetch.components, 1, -1 do
-        local c = ccFetch.components[i]
-        if hitTest(c, px, py) then
-            if c.type == "button" then
-                c.pressed = true; draw(); sleep(0.08); c.pressed = false; draw()
-                if c.onClick then c:onClick() end
-                return
-            elseif c.type == "toggle" or c.type == "checkbox" then
-                c.checked = not c.checked
-                if c.onChange then c:onChange(c.checked) end
-                return
-            elseif c.type == "textfield" then
-                ccFetch.focused = c
-                return
-            elseif c.type == "slider" then
-                local ratio = (px - c.x) / math.max(1, c.w - 1)
-                c.value = math.floor(c.min + ratio * (c.max - c.min) + 0.5)
-                if c.onChange then c:onChange(c.value) end
-                return
-            elseif c.type == "listbox" then
-                local idx = (py - c.y) + 1
-                if idx >= 1 and idx <= #c.items then
-                    c.selectedIndex = idx
-                    if c.onChange then c:onChange(c.items[idx], idx) end
-                end
-                return
-            elseif c.type == "window" and c.showClose and py == c.y and px >= c.x + c.w - 3 then
-                if c.onClose then c:onClose() end
-                return
-            end
-        end
-    end
-end
-
-local function run()
-    initComponents()
-    local tickCount = 0
-    local updateTimer = os.startTimer(math.max(0.05, ccFetch.updateInterval))
-    while ccFetch.running do
-        draw()
-        local ev, p1, p2, p3 = os.pullEvent()
-        if ev == "mouse_click" or ev == "mouse_drag" then
-            handlePointer(p2, p3)
-        elseif ev == "timer" and p1 == updateTimer then
-            tickCount = tickCount + 1
-            ccFetch_onUpdate(ccFetch, tickCount)
-            if ccFetch.updateEnabled then
-                updateTimer = os.startTimer(math.max(0.05, ccFetch.updateInterval))
-            end
-        elseif ev == "char" and ccFetch.focused then
-            local f = ccFetch.focused
-            f.text = f.text .. p1
-            if f.onChange then f:onChange(f.text) end
-        elseif ev == "key" then
-            if ccFetch.focused then
-                local f = ccFetch.focused
-                if p1 == keys.backspace then
-                    f.text = string.sub(f.text, 1, math.max(0, #f.text - 1))
-                    if f.onChange then f:onChange(f.text) end
-                elseif p1 == keys.enter then
-                    if f.onSubmit then f:onSubmit(f.text) end
-                    ccFetch.focused = nil
-                elseif p1 == keys.escape then
-                    ccFetch.focused = nil
-                end
-            elseif p1 == keys.q then
-                ccFetch.running = false
-            end
-        end
-    end
-    screen.setBackgroundColor(colors.black)
-    screen.setTextColor(colors.white)
-    screen.clear()
-    screen.setCursorPos(1, 1)
-end
-
-run()
+initComponents()
+ccFetch:run()

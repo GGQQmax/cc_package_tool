@@ -1,5 +1,5 @@
 -- ccpt - ComputerCraft Package Tool
--- @version 1.0.0
+-- @version 1.1.0
 -- @description Simple package manager for CC:Tweaked
 
 local REPO_BASE_URL = "https://raw.githubusercontent.com/GGQQmax/cc_package_tool/refs/heads/master/repo/"
@@ -147,12 +147,15 @@ end
 --   -- @version 1.0.0
 --   -- @description Some description
 --   -- @author Name
+--   -- @dependence PackageName [PackageName2 ...]
 local function parseHeaderMetadata(content)
     local meta = {
         version = nil,
         description = nil,
         author = nil,
+        dependence = {},
     }
+    local seenDeps = {}
 
     local lineCount = 0
     for line in (content .. "\n"):gmatch("(.-)\r?\n") do
@@ -171,6 +174,14 @@ local function parseHeaderMetadata(content)
                 meta.description = value
             elseif tag == "author" and not meta.author then
                 meta.author = value
+            elseif tag == "dependence" or tag == "dependency" or tag == "depends" or tag == "dependencies" then
+                for rawDep in value:gmatch("[^,%s]+") do
+                    local depName = sanitizePackageName(rawDep)
+                    if depName and not seenDeps[depName] then
+                        seenDeps[depName] = true
+                        table.insert(meta.dependence, depName)
+                    end
+                end
             end
         end
     end
@@ -242,16 +253,58 @@ local function fetchRemoteScript(pkgName)
     return content, url
 end
 
-local function installPackage(rawName, force)
+local function installPackage(rawName, force, state)
     local pkgName, nameErr = sanitizePackageName(rawName)
     if not pkgName then
         printErrorMsg(nameErr)
         return false
     end
 
+    state = state or {}
+    local visiting = state.visiting or {}
+    local isDep = state.isDep == true
+
+    if visiting[pkgName] then
+        return true
+    end
+    visiting[pkgName] = true
+
+    local function installDependencies(deps)
+        if not deps or #deps == 0 then
+            return true
+        end
+        for _, dep in ipairs(deps) do
+            if dep ~= pkgName and not visiting[dep] then
+                local depDB = loadDB()
+                local depExisting = depDB.packages[dep]
+                local depPath = (depExisting and depExisting.path) or (BIN_DIR .. "/" .. dep .. ".lua")
+                if not (depExisting and fs.exists(depPath)) then
+                    printInfo("Installing dependency '" .. dep .. "' for '" .. pkgName .. "'...")
+                end
+                local ok = installPackage(dep, false, { visiting = visiting, isDep = true })
+                if not ok then
+                    printErrorMsg("Failed to install dependency '" .. dep .. "' required by '" .. pkgName .. "'.")
+                    return false
+                end
+            end
+        end
+        return true
+    end
+
+    local db = loadDB()
+    local existing = db.packages[pkgName]
+    local targetPath = BIN_DIR .. "/" .. pkgName .. ".lua"
+
+    if isDep and existing and fs.exists(existing.path or targetPath) and not force then
+        local depsOk = installDependencies(existing.dependencies)
+        visiting[pkgName] = nil
+        return depsOk
+    end
+
     local content, url, fetchErr = fetchRemoteScript(pkgName)
     if not content then
         printErrorMsg(fetchErr)
+        visiting[pkgName] = nil
         return false
     end
 
@@ -261,25 +314,37 @@ local function installPackage(rawName, force)
         printWarn("No '-- @version' header found in " .. pkgName .. ".lua; defaulting to v0.0.0.")
     end
 
-    local db = loadDB()
-    local existing = db.packages[pkgName]
-    local targetPath = BIN_DIR .. "/" .. pkgName .. ".lua"
-
     if existing and fs.exists(existing.path or targetPath) and not force then
         local cmp = compareVersions(remoteVersion, existing.version)
         if cmp == 0 then
+            local depsOk = installDependencies(meta.dependence)
+            visiting[pkgName] = nil
+            if not depsOk then
+                return false
+            end
             printInfo(pkgName .. " v" .. remoteVersion .. " is already installed and up to date. (use --force to reinstall)")
             return true
         elseif cmp < 0 then
             printWarn(pkgName .. " remote v" .. remoteVersion .. " is older than installed v" .. tostring(existing.version) .. ". (use --force to downgrade)")
+            visiting[pkgName] = nil
             return false
         end
     end
+
+    if not installDependencies(meta.dependence) then
+        visiting[pkgName] = nil
+        return false
+    end
+
+    -- Reload DB after installing dependencies so their entries are preserved
+    db = loadDB()
+    existing = db.packages[pkgName]
 
     ensureDir(BIN_DIR)
     local f = fs.open(targetPath, "w")
     if not f then
         printErrorMsg("Could not write to " .. targetPath)
+        visiting[pkgName] = nil
         return false
     end
     f.write(content)
@@ -292,6 +357,7 @@ local function installPackage(rawName, force)
         version = remoteVersion,
         description = meta.description or "",
         author = meta.author or "",
+        dependencies = meta.dependence,
         path = targetPath,
         source = url,
         installed_at = now,
@@ -300,6 +366,7 @@ local function installPackage(rawName, force)
     local saved, saveErr = saveDB(db)
     if not saved then
         printErrorMsg(saveErr)
+        visiting[pkgName] = nil
         return false
     end
 
@@ -312,10 +379,11 @@ local function installPackage(rawName, force)
     else
         printSuccess("Installed " .. pkgName .. " v" .. remoteVersion .. " -> " .. targetPath)
     end
+    visiting[pkgName] = nil
     return true
 end
 
-local function removePackage(rawName)
+local function removePackage(rawName, force)
     local pkgName, nameErr = sanitizePackageName(rawName)
     if not pkgName then
         printErrorMsg(nameErr)
@@ -329,6 +397,25 @@ local function removePackage(rawName)
     if not entry and not fs.exists(targetPath) then
         printErrorMsg("Package '" .. pkgName .. "' is not installed.")
         return false
+    end
+
+    if not force then
+        local dependents = {}
+        for otherName, otherInfo in pairs(db.packages) do
+            if otherName ~= pkgName and type(otherInfo.dependencies) == "table" then
+                for _, dep in ipairs(otherInfo.dependencies) do
+                    if dep == pkgName then
+                        dependents[#dependents + 1] = otherName
+                        break
+                    end
+                end
+            end
+        end
+        if #dependents > 0 then
+            table.sort(dependents)
+            printErrorMsg("Cannot remove '" .. pkgName .. "': required by " .. table.concat(dependents, ", ") .. ". (use --force to remove anyway)")
+            return false
+        end
     end
 
     if fs.exists(targetPath) then
@@ -364,8 +451,10 @@ local function listPackages()
         local info = db.packages[name]
         local ver = info.version or "0.0.0"
         local missing = (info.path and not fs.exists(info.path)) and " [MISSING]" or ""
+        local deps = (type(info.dependencies) == "table" and #info.dependencies > 0)
+            and (" [deps: " .. table.concat(info.dependencies, ", ") .. "]") or ""
         local desc = (info.description and info.description ~= "") and (" - " .. info.description) or ""
-        print("  " .. name .. " v" .. ver .. missing .. desc)
+        print("  " .. name .. " v" .. ver .. missing .. deps .. desc)
     end
 end
 
@@ -373,7 +462,7 @@ local function printUsage()
     printColor(colors.cyan, "ccpt - ComputerCraft Package Tool")
     print("Usage:")
     print("  ccpt install <pkg> [pkg2 ...] [--force]")
-    print("  ccpt remove <pkg> [pkg2 ...]")
+    print("  ccpt remove <pkg> [pkg2 ...] [--force]")
     print("  ccpt list")
     print("  ccpt help")
     print("")
@@ -412,14 +501,24 @@ local function main(args)
             installPackage(pkg, force)
         end
     elseif cmd == "remove" or cmd == "rm" or cmd == "uninstall" then
-        if #args < 2 then
+        local pkgs = {}
+        local force = false
+        for i = 2, #args do
+            if args[i] == "--force" or args[i] == "-f" then
+                force = true
+            else
+                pkgs[#pkgs + 1] = args[i]
+            end
+        end
+
+        if #pkgs == 0 then
             printErrorMsg("Please specify at least one package to remove.")
-            print("Usage: ccpt remove <pkg>")
+            print("Usage: ccpt remove <pkg> [--force]")
             return
         end
 
-        for i = 2, #args do
-            removePackage(args[i])
+        for _, pkg in ipairs(pkgs) do
+            removePackage(pkg, force)
         end
     elseif cmd == "list" or cmd == "ls" then
         listPackages()

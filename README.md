@@ -29,15 +29,15 @@ After installation, ccpt is available through the shell. Installed packages are 
 
 ```text
 ccpt install <package> [package2 ...] [--force]
-ccpt remove <package> [package2 ...]
+ccpt remove <package> [package2 ...] [--force]
 ccpt list
 ccpt help
 ```
 
-- `install` downloads one or more packages. Package names do not need a `.lua` suffix.
-- `--force` or `-f` reinstalls a package, including a downgrade to an older remote version.
+- `install` downloads one or more packages and automatically installs any declared dependencies. Package names do not need a `.lua` suffix.
+- `--force` or `-f` reinstalls a package (including downgrades) on `install`, or forces removal of a package still required by other installed packages on `remove`.
 - `remove`, `rm`, and `uninstall` remove one or more installed packages.
-- `list` or `ls` shows installed packages, versions, descriptions, and missing files.
+- `list` or `ls` shows installed packages, versions, dependencies, descriptions, and missing files.
 - `help`, `-h`, and `--help` display command usage.
 
 ### Examples
@@ -68,7 +68,9 @@ ccpt uninstall ccfetch
 | Package | Command | Description |
 | --- | --- | --- |
 | `ccvi` | `ccvi <filename>` | Vim-like text editor with syntax highlighting |
-| `ccfetch` | `ccfetch` | GUI system information and peripheral display |
+| `ccfetch` | `ccfetch` | GUI system information and peripheral display (depends on `ccluaframeform`) |
+| `sampleform` | `sampleform` | CC-LuaFrameForm example GUI (depends on `ccluaframeform`) |
+| `ccluaframeform` | *(library)* | CC-LuaFrameForm UI framework library for CC:Tweaked |
 
 ## Files and directories
 
@@ -87,6 +89,7 @@ Packages are Lua scripts in [`repo/`](repo/). To publish package metadata, place
 -- @version 1.0.0
 -- @description A short description
 -- @author Your name
+-- @dependence ccluaframeform
 ```
 
-Package filenames must contain only letters, numbers, `_`, or `-`, followed by `.lua`. The script must be available at `repo/<package-name>.lua` on the repository's `master` branch.
+Multiple dependencies can be listed on separate `-- @dependence` lines or separated by spaces/commas on the same line. Package filenames must contain only letters, numbers, `_`, or `-`, followed by `.lua`. The script must be available at `repo/<package-name>.lua` on the repository's `master` branch.
